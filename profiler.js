@@ -142,18 +142,40 @@ function generateShader(opDef, typ, iterations) {
   shader += `fn main(@builtin(global_invocation_id) gid: vec3u) {\n`;
   shader += `  let idx = gid.x;\n`;
 
-  // Initialize a and b with values that avoid div-by-zero and domain errors
-  shader += `  var a: ${aType} = ${constructVal(3, aType)};\n`;
-  shader += `  var b: ${bType} = ${constructVal(2, bType)};\n`;
+  // Initialize from thread ID so values aren't compile-time constants.
+  // Use idx+3 and idx+2 to avoid zero (div-by-zero) while varying per-thread.
+  const aScalar = scalarOf(aType);
+  const bScalar = scalarOf(bType);
+  const aInit = aScalar === 'f32' ? 'f32(idx + 3u)' : aScalar === 'f16' ? 'f16(idx + 3u)' : aScalar === 'u32' ? '(idx + 3u)' : 'i32(idx + 3u)';
+  const bInit = bScalar === 'f32' ? 'f32(idx + 2u)' : bScalar === 'f16' ? 'f16(idx + 2u)' : bScalar === 'u32' ? '(idx + 2u)' : 'i32(idx + 2u)';
+  shader += `  var a: ${aType} = ${isVec(aType) ? `${aType}(${aInit})` : isMat(aType) ? constructVal(3, aType) : aInit};\n`;
+  shader += `  var b: ${bType} = ${isVec(bType) ? `${bType}(${bInit})` : isMat(bType) ? constructVal(2, bType) : bInit};\n`;
 
   if (gen.extraDecl) shader += `  ${gen.extraDecl}\n`;
 
   shader += `  var result: ${storageType};\n`;
   shader += `  for (var i = 0u; i < ${iterations}u; i = i + 1u) {\n`;
   shader += `    ${gen.body}\n`;
-  // Feed result back to prevent optimization
+  // Feed result back into inputs to create a data dependency chain
+  // that prevents the compiler from hoisting, constant-folding, or
+  // collapsing the loop.
   if (storageType === aType) {
+    // Direct feedback: result type matches input type
     shader += `    a = result;\n`;
+  } else if (isVec(aType) && !isVec(storageType) && !isMat(storageType)) {
+    // Result is scalar, input is vector: splat scalar back into vector
+    const sc = scalarOf(aType);
+    const castResult = (sc === scalarOf(storageType)) ? 'result' : `${sc}(result)`;
+    shader += `    a = ${aType}(${castResult});\n`;
+  } else if (isMat(aType) && !isMat(storageType)) {
+    // Result is scalar, input is matrix (e.g. determinant):
+    // perturb a[0][0] to create data dependency without rebuilding the matrix
+    const sc = scalarOf(aType);
+    const castResult = (sc === scalarOf(storageType)) ? 'result' : `${sc}(result)`;
+    shader += `    a[0][0] = ${castResult};\n`;
+  } else {
+    // Fallback: reinterpret via construction
+    shader += `    a = ${aType}(result);\n`;
   }
   shader += `  }\n`;
   shader += `  output[idx] = result;\n`;
