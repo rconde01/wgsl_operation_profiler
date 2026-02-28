@@ -47,6 +47,18 @@ tr:hover td { background: #12122a; }
 .speed-val { font-family: 'Consolas', monospace; text-align: right; white-space: nowrap; }
 .error-msg { color: #ff6b6b; text-align: center; padding: 40px; }
 #result-count { text-align: center; color: #666; font-size: 12px; margin-bottom: 8px; }
+#type-toggles { max-width: 700px; margin: 0 auto 20px; background: #111122; border: 1px solid #222; border-radius: 8px; padding: 12px 16px; }
+.toggle-header { display: flex; align-items: center; gap: 8px; margin-bottom: 10px; }
+.toggle-header span { font-size: 13px; font-weight: 600; color: #7eb8ff; flex: 1; }
+.toggle-meta-btn { background: #1a1a2e; color: #aaa; border: 1px solid #333; padding: 2px 10px; border-radius: 4px; cursor: pointer; font-size: 11px; }
+.toggle-meta-btn:hover { background: #2a2a4e; color: #fff; }
+.toggle-groups { display: flex; flex-wrap: wrap; gap: 12px; }
+.toggle-group { display: flex; flex-direction: column; gap: 4px; }
+.toggle-group-label { font-size: 11px; color: #666; text-transform: uppercase; letter-spacing: 0.5px; }
+.toggle-group-items { display: flex; gap: 4px; flex-wrap: wrap; }
+.type-btn { background: #1a1a2e; color: #666; border: 1px solid #2a2a3e; padding: 3px 8px; border-radius: 4px; cursor: pointer; font-size: 12px; font-family: 'Consolas', monospace; transition: all 0.15s; }
+.type-btn:hover { border-color: #3a6abf; color: #aaa; }
+.type-btn.active { background: #1a3050; color: #7eb8ff; border-color: #3a6abf; }
 </style>
 </head>
 <body>
@@ -70,6 +82,60 @@ tr:hover td { background: #12122a; }
       <option value="1024">1,024</option>
     </select>
   </label>
+</div>
+
+<div id="type-toggles">
+  <div class="toggle-header">
+    <span>Types</span>
+    <button class="toggle-meta-btn" onclick="toggleAllTypes(true)">All</button>
+    <button class="toggle-meta-btn" onclick="toggleAllTypes(false)">None</button>
+  </div>
+  <div class="toggle-groups">
+    <div class="toggle-group">
+      <div class="toggle-group-label">Scalars</div>
+      <div class="toggle-group-items">
+        <button class="type-btn active" data-type="f32">f32</button>
+        <button class="type-btn active" data-type="f16">f16</button>
+        <button class="type-btn active" data-type="i32">i32</button>
+        <button class="type-btn active" data-type="u32">u32</button>
+      </div>
+    </div>
+    <div class="toggle-group">
+      <div class="toggle-group-label">Vec2</div>
+      <div class="toggle-group-items">
+        <button class="type-btn active" data-type="vec2f">vec2f</button>
+        <button class="type-btn active" data-type="vec2&lt;f16&gt;">vec2h</button>
+        <button class="type-btn active" data-type="vec2i">vec2i</button>
+        <button class="type-btn active" data-type="vec2u">vec2u</button>
+      </div>
+    </div>
+    <div class="toggle-group">
+      <div class="toggle-group-label">Vec3</div>
+      <div class="toggle-group-items">
+        <button class="type-btn active" data-type="vec3f">vec3f</button>
+        <button class="type-btn active" data-type="vec3&lt;f16&gt;">vec3h</button>
+        <button class="type-btn active" data-type="vec3i">vec3i</button>
+        <button class="type-btn active" data-type="vec3u">vec3u</button>
+      </div>
+    </div>
+    <div class="toggle-group">
+      <div class="toggle-group-label">Vec4</div>
+      <div class="toggle-group-items">
+        <button class="type-btn active" data-type="vec4f">vec4f</button>
+        <button class="type-btn active" data-type="vec4&lt;f16&gt;">vec4h</button>
+        <button class="type-btn active" data-type="vec4i">vec4i</button>
+        <button class="type-btn active" data-type="vec4u">vec4u</button>
+      </div>
+    </div>
+    <div class="toggle-group">
+      <div class="toggle-group-label">Matrices</div>
+      <div class="toggle-group-items">
+        <button class="type-btn active" data-type="mat2x2f">mat2x2</button>
+        <button class="type-btn active" data-type="mat3x3f">mat3x3</button>
+        <button class="type-btn active" data-type="mat4x4f">mat4x4</button>
+      </div>
+    </div>
+  </div>
 </div>
 
 <div id="status"></div>

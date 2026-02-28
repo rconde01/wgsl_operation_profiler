@@ -7,6 +7,50 @@ let sortCol = 'time';
 let sortAsc = true;
 let activeFilters = new Set();
 
+// --- Type toggles ---
+const enabledTypes = new Set();
+
+function initTypeToggles() {
+  document.querySelectorAll('.type-btn').forEach(btn => {
+    const typ = btn.dataset.type;
+    enabledTypes.add(typ);
+    btn.addEventListener('click', () => {
+      btn.classList.toggle('active');
+      if (enabledTypes.has(typ)) {
+        enabledTypes.delete(typ);
+      } else {
+        enabledTypes.add(typ);
+      }
+      if (results.length > 0) renderTable();
+    });
+  });
+}
+
+function toggleAllTypes(on) {
+  document.querySelectorAll('.type-btn').forEach(btn => {
+    const typ = btn.dataset.type;
+    if (on) {
+      btn.classList.add('active');
+      enabledTypes.add(typ);
+    } else {
+      btn.classList.remove('active');
+      enabledTypes.delete(typ);
+    }
+  });
+  if (results.length > 0) renderTable();
+}
+
+// Map every WGSL type string to its canonical toggle key
+function typeToToggleKey(t) {
+  // Direct matches (scalars, short-form vectors, matrices)
+  if (['f32','f16','i32','u32',
+       'vec2f','vec3f','vec4f','vec2i','vec3i','vec4i','vec2u','vec3u','vec4u',
+       'mat2x2f','mat3x3f','mat4x4f'].includes(t)) return t;
+  // Long-form f16 vectors: vec2<f16> -> vec2<f16>, etc.
+  if (t.match(/^vec\d<f16>$/)) return t;
+  return t;
+}
+
 const statusEl = document.getElementById('status');
 const progressBar = document.getElementById('progress-bar');
 const progressFill = document.getElementById('progress-fill');
@@ -203,6 +247,7 @@ async function benchmarkOp(opDef, typ, iterations, workgroupCount) {
   return {
     op: opDef.name,
     type: displayType,
+    rawType: typ,
     category: opDef.category,
     time: avgTime,
     opsPerSec,
@@ -215,6 +260,8 @@ function expandOps() {
   for (const opDef of OP_DEFS) {
     for (const typ of opDef.types) {
       if (typ.includes('f16') && !hasF16) continue;
+      const key = typeToToggleKey(typ);
+      if (!enabledTypes.has(key)) continue;
       expanded.push({ opDef, typ });
     }
   }
@@ -310,9 +357,9 @@ function buildFilters() {
 }
 
 function getFilteredResults() {
-  let filtered = results;
+  let filtered = results.filter(r => enabledTypes.has(typeToToggleKey(r.rawType)));
   if (activeFilters.size > 0) {
-    filtered = results.filter(r => activeFilters.has(r.category));
+    filtered = filtered.filter(r => activeFilters.has(r.category));
   }
   filtered = [...filtered];
   filtered.sort((a, b) => {
@@ -389,4 +436,5 @@ document.querySelectorAll('th[data-col]').forEach(th => {
 });
 
 // Auto-init
+initTypeToggles();
 initWebGPU();
