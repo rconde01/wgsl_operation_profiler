@@ -221,8 +221,8 @@ async function benchmarkOp(opDef, typ, iterations, workgroupCount) {
 
   // Adaptive timed runs: keep sampling until SEM < 1% of mean
   // SEM = stddev / sqrt(n), converge when SEM / mean < 0.01
-  const MIN_RUNS = 3;
-  const MAX_RUNS = 50;
+  const MIN_RUNS = 50;
+  const MAX_RUNS = 500000;
   const TARGET_SEM_PCT = 0.01;
 
   const times = [];
