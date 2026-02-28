@@ -141,19 +141,17 @@ addOp('~', 'bitwise', [...WGSL_TYPES.scalar_int, ...WGSL_TYPES.vec_int],
 );
 addOp('<<', 'bitwise', [...WGSL_TYPES.scalar_int, ...WGSL_TYPES.vec_int],
   (t) => {
-    const shiftType = isVec(t) ? t.replace(/[iu]32/, 'u32').replace(/[iu]>/, 'u>') : 'u32';
-    return {
-      storageType: t,
-      body: `result = a << ${isVec(t) ? shiftType : 'u32'}(2u);`,
-    };
+    // Shift amount must be u32 (scalar) or vecN<u32> (vector)
+    const n = vecSize(t);
+    const shiftExpr = isVec(t) ? `vec${n}u(2u)` : '2u';
+    return { storageType: t, body: `result = a << ${shiftExpr};` };
   }
 );
 addOp('>>', 'bitwise', [...WGSL_TYPES.scalar_int, ...WGSL_TYPES.vec_int],
   (t) => {
-    return {
-      storageType: t,
-      body: `result = a >> ${isVec(t) ? t.replace(/[iu]32/, 'u32').replace(/[iu]>/, 'u>') : 'u32'}(2u);`,
-    };
+    const n = vecSize(t);
+    const shiftExpr = isVec(t) ? `vec${n}u(2u)` : '2u';
+    return { storageType: t, body: `result = a >> ${shiftExpr};` };
   }
 );
 
@@ -261,8 +259,8 @@ addOp('dot', 'vector', ['vec2f', 'vec3f', 'vec4f', 'vec2<f16>', 'vec3<f16>', 've
                          'vec2i', 'vec3i', 'vec4i', 'vec2u', 'vec3u', 'vec4u'],
   (t) => {
     const s = scalarOf(t);
-    return { storageType: s === 'f16' ? 'f16' : (s === 'u32' ? 'u32' : (s === 'i32' ? 'i32' : 'f32')),
-             body: `result = dot(a, b);`, aType: t, bType: t };
+    const resultType = s === 'f16' ? 'f16' : (s === 'u32' ? 'u32' : (s === 'i32' ? 'i32' : 'f32'));
+    return { storageType: resultType, body: `result = dot(a, b);`, aType: t, bType: t };
   }
 );
 
