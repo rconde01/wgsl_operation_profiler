@@ -1,0 +1,100 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>WGSL Operations Profiler</title>
+<style>
+* { box-sizing: border-box; margin: 0; padding: 0; }
+body { font-family: 'Segoe UI', system-ui, sans-serif; background: #0a0a0f; color: #e0e0e0; padding: 20px; }
+h1 { text-align: center; margin-bottom: 8px; color: #7eb8ff; }
+.subtitle { text-align: center; color: #888; margin-bottom: 20px; font-size: 14px; }
+#controls { text-align: center; margin-bottom: 20px; display: flex; gap: 12px; justify-content: center; align-items: center; flex-wrap: wrap; }
+button { background: #2a4a7f; color: #fff; border: 1px solid #3a6abf; padding: 10px 24px; border-radius: 6px; cursor: pointer; font-size: 14px; }
+button:hover { background: #3a6abf; }
+button:disabled { opacity: 0.5; cursor: not-allowed; }
+label { font-size: 14px; color: #aaa; }
+select { background: #1a1a2e; color: #e0e0e0; border: 1px solid #333; padding: 6px 10px; border-radius: 4px; font-size: 14px; }
+#status { text-align: center; margin-bottom: 16px; color: #aaa; font-size: 14px; min-height: 20px; }
+#progress-bar { width: 100%; max-width: 600px; margin: 0 auto 16px; height: 6px; background: #1a1a2e; border-radius: 3px; overflow: hidden; display: none; }
+#progress-fill { height: 100%; background: linear-gradient(90deg, #2a4a7f, #7eb8ff); width: 0%; transition: width 0.2s; }
+#filters { text-align: center; margin-bottom: 12px; display: flex; gap: 8px; justify-content: center; flex-wrap: wrap; }
+.filter-btn { background: #1a1a2e; color: #aaa; border: 1px solid #333; padding: 4px 12px; border-radius: 12px; cursor: pointer; font-size: 12px; }
+.filter-btn.active { background: #2a4a7f; color: #fff; border-color: #3a6abf; }
+table { width: 100%; border-collapse: collapse; font-size: 13px; }
+thead { position: sticky; top: 0; z-index: 1; }
+th { background: #1a1a2e; padding: 10px 8px; text-align: left; border-bottom: 2px solid #2a4a7f; cursor: pointer; user-select: none; white-space: nowrap; }
+th:hover { background: #222240; }
+th .sort-arrow { margin-left: 4px; font-size: 10px; }
+td { padding: 7px 8px; border-bottom: 1px solid #1a1a2e; }
+tr:hover td { background: #12122a; }
+.rank { color: #666; width: 40px; }
+.op-name { color: #7eb8ff; font-family: 'Consolas', monospace; }
+.op-type { color: #a8a8d8; font-family: 'Consolas', monospace; font-size: 12px; }
+.category { font-size: 11px; padding: 2px 8px; border-radius: 8px; white-space: nowrap; }
+.cat-arithmetic { background: #1a3a2a; color: #5fba7d; }
+.cat-math { background: #2a2a1a; color: #baba5f; }
+.cat-trig { background: #2a1a2a; color: #ba5fba; }
+.cat-comparison { background: #1a2a3a; color: #5f9fba; }
+.cat-bitwise { background: #3a1a1a; color: #ba5f5f; }
+.cat-vector { background: #1a3a3a; color: #5fbaba; }
+.cat-matrix { background: #2a1a3a; color: #7a5fba; }
+.cat-conversion { background: #3a2a1a; color: #ba8a5f; }
+.bar-cell { width: 220px; }
+.bar-bg { background: #1a1a2e; border-radius: 3px; height: 18px; position: relative; overflow: hidden; }
+.bar-fg { height: 100%; border-radius: 3px; min-width: 2px; }
+.bar-label { position: absolute; right: 4px; top: 1px; font-size: 11px; color: #ccc; }
+.speed-val { font-family: 'Consolas', monospace; text-align: right; white-space: nowrap; }
+.error-msg { color: #ff6b6b; text-align: center; padding: 40px; }
+#result-count { text-align: center; color: #666; font-size: 12px; margin-bottom: 8px; }
+</style>
+</head>
+<body>
+<h1>WGSL Operations Profiler</h1>
+<p class="subtitle">Measures relative GPU performance of WGSL operations via WebGPU compute shaders</p>
+
+<div id="controls">
+  <button id="run-btn" onclick="runBenchmark()">Run Benchmark</button>
+  <label>Iterations:
+    <select id="iterations">
+      <option value="1000">1,000</option>
+      <option value="5000">5,000</option>
+      <option value="10000" selected>10,000</option>
+      <option value="50000">50,000</option>
+    </select>
+  </label>
+  <label>Workgroups:
+    <select id="workgroups">
+      <option value="64">64</option>
+      <option value="256" selected>256</option>
+      <option value="1024">1,024</option>
+    </select>
+  </label>
+</div>
+
+<div id="status"></div>
+<div id="progress-bar"><div id="progress-fill"></div></div>
+<div id="filters"></div>
+<div id="result-count"></div>
+
+<div style="overflow-x: auto;">
+<table id="results-table" style="display:none;">
+<thead>
+<tr>
+  <th data-col="rank" style="width:40px"># <span class="sort-arrow"></span></th>
+  <th data-col="op">Operation <span class="sort-arrow"></span></th>
+  <th data-col="type">Type <span class="sort-arrow"></span></th>
+  <th data-col="category">Category <span class="sort-arrow"></span></th>
+  <th data-col="time">Time (ms) <span class="sort-arrow"></span></th>
+  <th data-col="bar" class="bar-cell">Relative <span class="sort-arrow"></span></th>
+  <th data-col="opsPerSec">GOp/s <span class="sort-arrow"></span></th>
+</tr>
+</thead>
+<tbody id="results-body"></tbody>
+</table>
+</div>
+
+<script src="operations.js"></script>
+<script src="profiler.js"></script>
+</body>
+</html>
