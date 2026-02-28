@@ -36,10 +36,12 @@ function isSigned(t) { return t.includes('i32') && !t.includes('u'); }
 // Returns WGSL literal for a value in the given type
 function lit(val, typ) {
   const s = scalarOf(typ);
-  if (s === 'f32') return `${val}.0`;
-  if (s === 'f16') return `${val}.0h`;
-  if (s === 'u32') return `${Math.abs(val)}u`;
-  return `${val}`;
+  const str = String(val);
+  const hasDecimal = str.includes('.');
+  if (s === 'f32') return hasDecimal ? str : `${str}.0`;
+  if (s === 'f16') return hasDecimal ? `${str}h` : `${str}.0h`;
+  if (s === 'u32') return `${Math.abs(Math.trunc(val))}u`;
+  return `${Math.trunc(val)}`;
 }
 
 function constructVal(val, typ) {
@@ -206,7 +208,7 @@ addOp('clamp', 'math', [...WGSL_TYPES.scalar_all, ...WGSL_TYPES.vec_all],
 addOp('mix', 'math', [...WGSL_TYPES.float_only, ...WGSL_TYPES.vec_float],
   (t) => ({
     storageType: t,
-    body: `result = mix(a, b, ${constructVal(0, t)});`,
+    body: `result = mix(a, b, ${constructVal(0.5, t)});`,
   })
 );
 
@@ -225,11 +227,21 @@ addOp('fma', 'math', [...WGSL_TYPES.float_only, ...WGSL_TYPES.vec_float],
 );
 
 // --- Trig functions ---
-const trigFns = ['sin', 'cos', 'tan', 'asin', 'acos', 'atan', 'sinh', 'cosh', 'tanh',
-                 'asinh', 'acosh', 'atanh'];
-for (const fn of trigFns) {
+// Domain-unrestricted trig functions (any input)
+const trigUnrestricted = ['sin', 'cos', 'tan', 'atan', 'sinh', 'cosh', 'tanh', 'asinh', 'acosh'];
+for (const fn of trigUnrestricted) {
   addOp(fn, 'trig', [...WGSL_TYPES.float_only, ...WGSL_TYPES.vec_float],
     (t) => ({ storageType: t, body: `result = ${fn}(a);` })
+  );
+}
+// Domain-restricted: asin, acos need [-1, 1]; atanh needs (-1, 1)
+const trigRestricted = ['asin', 'acos', 'atanh'];
+for (const fn of trigRestricted) {
+  addOp(fn, 'trig', [...WGSL_TYPES.float_only, ...WGSL_TYPES.vec_float],
+    (t) => ({
+      storageType: t,
+      body: `result = ${fn}(clamp(a, ${constructVal(-0.9, t)}, ${constructVal(0.9, t)}));`,
+    })
   );
 }
 addOp('atan2', 'trig', [...WGSL_TYPES.float_only, ...WGSL_TYPES.vec_float],

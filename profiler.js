@@ -100,7 +100,7 @@ function generateShader(opDef, typ, iterations) {
 
   // Initialize a and b with values that avoid div-by-zero and domain errors
   shader += `  var a: ${aType} = ${constructVal(3, aType)};\n`;
-  shader += `  var b: ${aType} = ${constructVal(2, aType)};\n`;
+  shader += `  var b: ${bType} = ${constructVal(2, bType)};\n`;
 
   if (gen.extraDecl) shader += `  ${gen.extraDecl}\n`;
 
