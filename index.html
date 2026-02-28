@@ -68,12 +68,20 @@ tr:hover td { background: #12122a; }
 
 <div id="controls">
   <button id="run-btn" onclick="runBenchmark()">Run Benchmark</button>
-  <label>Iterations:
+  <label>Shader loops:
     <select id="iterations">
       <option value="1000">1,000</option>
       <option value="5000">5,000</option>
       <option value="10000" selected>10,000</option>
       <option value="50000">50,000</option>
+    </select>
+  </label>
+  <label>Runs:
+    <select id="runs">
+      <option value="50">50</option>
+      <option value="100" selected>100</option>
+      <option value="500">500</option>
+      <option value="1000">1,000</option>
     </select>
   </label>
   <label>Workgroups:
@@ -153,8 +161,7 @@ tr:hover td { background: #12122a; }
   <th data-col="type">Type <span class="sort-arrow"></span></th>
   <th data-col="category">Category <span class="sort-arrow"></span></th>
   <th data-col="time">Time (ms) <span class="sort-arrow"></span></th>
-  <th data-col="sem">&#177; SEM <span class="sort-arrow"></span></th>
-  <th data-col="runs">Runs <span class="sort-arrow"></span></th>
+  <th data-col="stddev">&#177; StdDev <span class="sort-arrow"></span></th>
   <th data-col="bar" class="bar-cell">Relative <span class="sort-arrow"></span></th>
   <th data-col="opsPerSec">GOp/s <span class="sort-arrow"></span></th>
 </tr>

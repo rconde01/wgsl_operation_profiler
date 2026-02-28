@@ -162,7 +162,7 @@ function generateShader(opDef, typ, iterations) {
   return shader;
 }
 
-async function benchmarkOp(opDef, typ, iterations, workgroupCount) {
+async function benchmarkOp(opDef, typ, iterations, workgroupCount, numRuns) {
   const gen = opDef.gen(typ);
   const storageType = gen.storageType;
   const threadCount = workgroupCount * 64;
@@ -219,17 +219,11 @@ async function benchmarkOp(opDef, typ, iterations, workgroupCount) {
     await device.queue.onSubmittedWorkDone();
   }
 
-  // Adaptive timed runs: keep sampling until SEM < 1% of mean
-  // SEM = stddev / sqrt(n), converge when SEM / mean < 0.01
-  const MIN_RUNS = 50;
-  const MAX_RUNS = 500000;
-  const TARGET_SEM_PCT = 0.01;
-
-  const times = [];
+  // Fixed number of timed runs
   let sum = 0;
   let sumSq = 0;
 
-  for (let r = 0; r < MAX_RUNS; r++) {
+  for (let r = 0; r < numRuns; r++) {
     const enc = device.createCommandEncoder();
     const pass = enc.beginComputePass();
     pass.setPipeline(pipeline);
@@ -243,28 +237,15 @@ async function benchmarkOp(opDef, typ, iterations, workgroupCount) {
     const t1 = performance.now();
 
     const elapsed = t1 - t0;
-    times.push(elapsed);
     sum += elapsed;
     sumSq += elapsed * elapsed;
-
-    // Check convergence after minimum runs
-    if (times.length >= MIN_RUNS) {
-      const n = times.length;
-      const mean = sum / n;
-      const variance = (sumSq / n) - (mean * mean);
-      const stddev = Math.sqrt(Math.max(0, variance));
-      const sem = stddev / Math.sqrt(n);
-      if (mean > 0 && (sem / mean) < TARGET_SEM_PCT) break;
-    }
   }
 
   outputBuffer.destroy();
 
-  const n = times.length;
-  const avgTime = sum / n;
-  const variance = (sumSq / n) - (avgTime * avgTime);
+  const avgTime = sum / numRuns;
+  const variance = (sumSq / numRuns) - (avgTime * avgTime);
   const stddev = Math.sqrt(Math.max(0, variance));
-  const sem = stddev / Math.sqrt(n);
   const totalOps = threadCount * iterations;
   const opsPerSec = totalOps / (avgTime / 1000);
 
@@ -277,8 +258,6 @@ async function benchmarkOp(opDef, typ, iterations, workgroupCount) {
     category: opDef.category,
     time: avgTime,
     stddev,
-    sem,
-    runs: n,
     opsPerSec,
     totalOps,
   };
@@ -311,6 +290,7 @@ async function runBenchmark() {
   }
 
   const iterations = parseInt(document.getElementById('iterations').value);
+  const numRuns = parseInt(document.getElementById('runs').value);
   const workgroupCount = parseInt(document.getElementById('workgroups').value);
   const ops = expandOps();
   const total = ops.length;
@@ -322,7 +302,7 @@ async function runBenchmark() {
   let completed = 0;
   for (const { opDef, typ } of ops) {
     try {
-      const result = await benchmarkOp(opDef, typ, iterations, workgroupCount);
+      const result = await benchmarkOp(opDef, typ, iterations, workgroupCount, numRuns);
       if (result) results.push(result);
     } catch (e) {
       // Skip failed benchmarks silently
@@ -424,8 +404,7 @@ function renderTable() {
       <td class="op-type">${escHtml(r.type)}</td>
       <td><span class="category cat-${r.category}">${r.category}</span></td>
       <td class="speed-val">${r.time.toFixed(3)}</td>
-      <td class="speed-val sem-val">${r.sem.toFixed(3)} (${(r.time > 0 ? r.sem / r.time * 100 : 0).toFixed(1)}%)</td>
-      <td class="speed-val">${r.runs}</td>
+      <td class="speed-val sem-val">${r.stddev.toFixed(3)} (${(r.time > 0 ? r.stddev / r.time * 100 : 0).toFixed(1)}%)</td>
       <td class="bar-cell">
         <div class="bar-bg">
           <div class="bar-fg" style="width:${pct}%; background:hsl(${hue},60%,45%)"></div>
