@@ -433,6 +433,25 @@ addOp('textureSampleCompare', 'texture', ['depth32float'], (fmt) => ({
   body: `result = vec4f(textureSampleCompare(tex, samp, coord, 0.5), 0.0, 0.0, 1.0);`,
 }));
 
+// --- Fragment-only derivative operations ---
+// These compute screen-space partial derivatives; no textures needed.
+
+const derivUnary = [
+  ['dpdx', 'dpdx'], ['dpdxCoarse', 'dpdxCoarse'], ['dpdxFine', 'dpdxFine'],
+  ['dpdy', 'dpdy'], ['dpdyCoarse', 'dpdyCoarse'], ['dpdyFine', 'dpdyFine'],
+  ['fwidth', 'fwidth'], ['fwidthCoarse', 'fwidthCoarse'], ['fwidthFine', 'fwidthFine'],
+];
+for (const [name, fn] of derivUnary) {
+  addOp(name, 'derivative', ['f32'], () => ({
+    pipeline: 'fragment',
+    storageType: 'vec4f',
+    labelType: 'f32',
+    textures: [],
+    samplers: [],
+    body: `result = vec4f(${fn}(coord.x), ${fn}(coord.y), ${fn}(coord.x + coord.y), 1.0);`,
+  }));
+}
+
 // textureLoad — integer coords, no sampler
 addOp('textureLoad', 'texture', TEXTURE_FORMATS, (fmt) => ({
   pipeline: 'fragment',

@@ -323,15 +323,18 @@ async function benchmarkFragmentOp(opDef, typ, iterations, renderSize, numRuns) 
     return null;
   }
 
-  // Bind group
+  // Bind group (skip if shader has no resource bindings)
   const entries = [];
   for (const t of gpuTextures) entries.push({ binding: t.binding, resource: t.view });
   for (const s of gpuSamplers) entries.push({ binding: s.binding, resource: s.resource });
 
-  const bindGroup = device.createBindGroup({
-    layout: pipeline.getBindGroupLayout(0),
-    entries,
-  });
+  let bindGroup = null;
+  if (entries.length > 0) {
+    bindGroup = device.createBindGroup({
+      layout: pipeline.getBindGroupLayout(0),
+      entries,
+    });
+  }
 
   const renderTargetView = renderTarget.createView();
 
@@ -345,7 +348,7 @@ async function benchmarkFragmentOp(opDef, typ, iterations, renderSize, numRuns) 
       }],
     });
     pass.setPipeline(pipeline);
-    pass.setBindGroup(0, bindGroup);
+    if (bindGroup) pass.setBindGroup(0, bindGroup);
     pass.draw(3);
     pass.end();
     device.queue.submit([enc.finish()]);
@@ -363,7 +366,7 @@ async function benchmarkFragmentOp(opDef, typ, iterations, renderSize, numRuns) 
       }],
     });
     pass.setPipeline(pipeline);
-    pass.setBindGroup(0, bindGroup);
+    if (bindGroup) pass.setBindGroup(0, bindGroup);
     pass.draw(3);
     pass.end();
 
