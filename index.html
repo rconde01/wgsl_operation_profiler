@@ -40,6 +40,10 @@ tr:hover td { background: #12122a; }
 .cat-vector { background: #1a3a3a; color: #5fbaba; }
 .cat-matrix { background: #2a1a3a; color: #7a5fba; }
 .cat-conversion { background: #3a2a1a; color: #ba8a5f; }
+.cat-texture { background: #3a2e1a; color: #d49a46; }
+.pipeline { font-size: 11px; padding: 2px 8px; border-radius: 8px; white-space: nowrap; }
+.pipeline-compute { background: #1a2a3a; color: #7eb8ff; }
+.pipeline-fragment { background: #3a1a2a; color: #ff7eb8; }
 .bar-cell { width: 220px; }
 .bar-bg { background: #1a1a2e; border-radius: 3px; height: 18px; position: relative; overflow: hidden; }
 .bar-fg { height: 100%; border-radius: 3px; min-width: 2px; }
@@ -64,7 +68,7 @@ tr:hover td { background: #12122a; }
 </head>
 <body>
 <h1>WGSL Operations Profiler</h1>
-<p class="subtitle">Measures relative GPU performance of WGSL operations via WebGPU compute shaders</p>
+<p class="subtitle">Measures relative GPU performance of WGSL operations via WebGPU compute &amp; fragment shaders</p>
 
 <div id="controls">
   <button id="run-btn" onclick="runBenchmark()">Run Benchmark</button>
@@ -89,6 +93,13 @@ tr:hover td { background: #12122a; }
       <option value="64">64</option>
       <option value="256" selected>256</option>
       <option value="1024">1,024</option>
+    </select>
+  </label>
+  <label>Render size:
+    <select id="render-size">
+      <option value="256">256</option>
+      <option value="512" selected>512</option>
+      <option value="1024">1024</option>
     </select>
   </label>
 </div>
@@ -144,6 +155,17 @@ tr:hover td { background: #12122a; }
         <button class="type-btn active" data-type="mat4x4f">mat4x4</button>
       </div>
     </div>
+    <div class="toggle-group">
+      <div class="toggle-group-label">Texture Formats</div>
+      <div class="toggle-group-items">
+        <button class="type-btn active" data-type="rgba8unorm">rgba8unorm</button>
+        <button class="type-btn active" data-type="rgba16float">rgba16float</button>
+        <button class="type-btn active" data-type="rgba32float">rgba32float</button>
+        <button class="type-btn active" data-type="r32float">r32float</button>
+        <button class="type-btn active" data-type="rg32float">rg32float</button>
+        <button class="type-btn active" data-type="depth32float">depth32float</button>
+      </div>
+    </div>
   </div>
 </div>
 
@@ -160,6 +182,7 @@ tr:hover td { background: #12122a; }
   <th data-col="op">Operation <span class="sort-arrow"></span></th>
   <th data-col="type">Type <span class="sort-arrow"></span></th>
   <th data-col="category">Category <span class="sort-arrow"></span></th>
+  <th data-col="pipeline">Pipeline <span class="sort-arrow"></span></th>
   <th data-col="time">Time (ms) <span class="sort-arrow"></span></th>
   <th data-col="stddev">&#177; StdDev <span class="sort-arrow"></span></th>
   <th data-col="bar" class="bar-cell">Relative <span class="sort-arrow"></span></th>

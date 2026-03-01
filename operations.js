@@ -350,3 +350,97 @@ addOp('determinant', 'matrix', WGSL_TYPES.mat,
 addOp('transpose', 'matrix', WGSL_TYPES.mat,
   (t) => ({ storageType: t, body: `result = transpose(a);` })
 );
+
+// --- Texture sampling operations ---
+// These use the fragment pipeline with a fullscreen-triangle render pass.
+// The `gen()` return adds: pipeline:'fragment', textures:[], samplers:[]
+
+const TEXTURE_FORMATS = ['rgba8unorm', 'rgba16float', 'rgba32float', 'r32float', 'rg32float'];
+
+// textureSample — 2D, per-filter
+for (const filter of ['nearest', 'linear']) {
+  addOp(`textureSample (${filter})`, 'texture', TEXTURE_FORMATS, (fmt) => ({
+    pipeline: 'fragment',
+    storageType: 'vec4f',
+    labelType: fmt,
+    textures: [{ binding: 0, format: fmt, dimension: '2d', viewDimension: '2d', size: [256, 256, 1] }],
+    samplers: [{ binding: 1, descriptor: { magFilter: filter, minFilter: filter } }],
+    body: `result = textureSample(tex, samp, coord);`,
+  }));
+}
+
+// textureSample — 3D, per-filter
+for (const filter of ['nearest', 'linear']) {
+  addOp(`textureSample 3D (${filter})`, 'texture', TEXTURE_FORMATS, (fmt) => ({
+    pipeline: 'fragment',
+    storageType: 'vec4f',
+    labelType: fmt,
+    textures: [{ binding: 0, format: fmt, dimension: '3d', viewDimension: '3d', size: [32, 32, 32] }],
+    samplers: [{ binding: 1, descriptor: { magFilter: filter, minFilter: filter } }],
+    body: `result = textureSample(tex, samp, vec3f(coord, 0.5));`,
+  }));
+}
+
+// textureSample — cube, per-filter
+for (const filter of ['nearest', 'linear']) {
+  addOp(`textureSample cube (${filter})`, 'texture', TEXTURE_FORMATS, (fmt) => ({
+    pipeline: 'fragment',
+    storageType: 'vec4f',
+    labelType: fmt,
+    textures: [{ binding: 0, format: fmt, dimension: '2d', viewDimension: 'cube', size: [64, 64, 6] }],
+    samplers: [{ binding: 1, descriptor: { magFilter: filter, minFilter: filter } }],
+    body: `result = textureSample(tex, samp, normalize(vec3f(coord * 2.0 - 1.0, 1.0)));`,
+  }));
+}
+
+// textureSampleLevel — 2D, explicit mip level
+addOp('textureSampleLevel', 'texture', TEXTURE_FORMATS, (fmt) => ({
+  pipeline: 'fragment',
+  storageType: 'vec4f',
+  labelType: fmt,
+  textures: [{ binding: 0, format: fmt, dimension: '2d', viewDimension: '2d', size: [256, 256, 1] }],
+  samplers: [{ binding: 1, descriptor: { magFilter: 'linear', minFilter: 'linear' } }],
+  body: `result = textureSampleLevel(tex, samp, coord, 0.0);`,
+}));
+
+// textureSampleBias — 2D, mip bias
+addOp('textureSampleBias', 'texture', TEXTURE_FORMATS, (fmt) => ({
+  pipeline: 'fragment',
+  storageType: 'vec4f',
+  labelType: fmt,
+  textures: [{ binding: 0, format: fmt, dimension: '2d', viewDimension: '2d', size: [256, 256, 1] }],
+  samplers: [{ binding: 1, descriptor: { magFilter: 'linear', minFilter: 'linear' } }],
+  body: `result = textureSampleBias(tex, samp, coord, 1.0);`,
+}));
+
+// textureSampleGrad — 2D, explicit gradients
+addOp('textureSampleGrad', 'texture', TEXTURE_FORMATS, (fmt) => ({
+  pipeline: 'fragment',
+  storageType: 'vec4f',
+  labelType: fmt,
+  textures: [{ binding: 0, format: fmt, dimension: '2d', viewDimension: '2d', size: [256, 256, 1] }],
+  samplers: [{ binding: 1, descriptor: { magFilter: 'linear', minFilter: 'linear' } }],
+  body: `result = textureSampleGrad(tex, samp, coord, vec2f(0.001, 0.0), vec2f(0.0, 0.001));`,
+}));
+
+// textureSampleCompare — depth texture + comparison sampler
+addOp('textureSampleCompare', 'texture', ['depth32float'], (fmt) => ({
+  pipeline: 'fragment',
+  storageType: 'vec4f',
+  labelType: fmt,
+  textures: [{ binding: 0, format: 'depth32float', dimension: '2d', viewDimension: '2d', size: [256, 256, 1], sampleType: 'depth' }],
+  samplers: [{ binding: 1, type: 'comparison', descriptor: { compare: 'less' } }],
+  body: `result = vec4f(textureSampleCompare(tex, samp, coord, 0.5), 0.0, 0.0, 1.0);`,
+}));
+
+// textureLoad — integer coords, no sampler
+addOp('textureLoad', 'texture', TEXTURE_FORMATS, (fmt) => ({
+  pipeline: 'fragment',
+  storageType: 'vec4f',
+  labelType: fmt,
+  textures: [{ binding: 0, format: fmt, dimension: '2d', viewDimension: '2d', size: [256, 256, 1] }],
+  samplers: [],
+  body: `let ts = textureDimensions(tex, 0);
+    let ic = vec2i(i32(coord.x * f32(ts.x - 1u)), i32(coord.y * f32(ts.y - 1u)));
+    result = textureLoad(tex, ic, 0);`,
+}));

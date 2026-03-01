@@ -125,6 +125,283 @@ async function initWebGPU() {
   return true;
 }
 
+// --- Fragment pipeline helpers ---
+
+function fragmentTextureType(texDesc) {
+  const vd = texDesc.viewDimension || texDesc.dimension || '2d';
+  if (texDesc.sampleType === 'depth') {
+    return vd === 'cube' ? 'texture_depth_cube' : 'texture_depth_2d';
+  }
+  switch (vd) {
+    case '3d':   return 'texture_3d<f32>';
+    case 'cube': return 'texture_cube<f32>';
+    default:     return 'texture_2d<f32>';
+  }
+}
+
+function generateFragmentShader(opDef, typ, iterations) {
+  const gen = opDef.gen(typ);
+
+  let shader = '';
+
+  // Resource declarations
+  for (const tex of (gen.textures || [])) {
+    shader += `@group(0) @binding(${tex.binding}) var tex: ${fragmentTextureType(tex)};\n`;
+  }
+  for (const samp of (gen.samplers || [])) {
+    const sampType = samp.type === 'comparison' ? 'sampler_comparison' : 'sampler';
+    shader += `@group(0) @binding(${samp.binding}) var samp: ${sampType};\n`;
+  }
+
+  // Vertex output struct
+  shader += `\nstruct VertexOutput {\n`;
+  shader += `  @builtin(position) position: vec4f,\n`;
+  shader += `  @location(0) uv: vec2f,\n`;
+  shader += `};\n\n`;
+
+  // Vertex shader — fullscreen triangle (3 verts, no vertex buffer)
+  shader += `@vertex\n`;
+  shader += `fn vs_main(@builtin(vertex_index) vi: u32) -> VertexOutput {\n`;
+  shader += `  var pos = array<vec2f, 3>(\n`;
+  shader += `    vec2f(-1.0, -1.0),\n`;
+  shader += `    vec2f(3.0, -1.0),\n`;
+  shader += `    vec2f(-1.0, 3.0)\n`;
+  shader += `  );\n`;
+  shader += `  var out: VertexOutput;\n`;
+  shader += `  out.position = vec4f(pos[vi], 0.0, 1.0);\n`;
+  shader += `  out.uv = (pos[vi] + 1.0) * 0.5;\n`;
+  shader += `  return out;\n`;
+  shader += `}\n\n`;
+
+  // Fragment shader — operation loop with UV-based dependency chain
+  shader += `@fragment\n`;
+  shader += `fn fs_main(@location(0) uv: vec2f) -> @location(0) vec4f {\n`;
+  shader += `  var coord = uv;\n`;
+  if (gen.extraDecl) shader += `  ${gen.extraDecl}\n`;
+  shader += `  var result: vec4f;\n`;
+  shader += `  for (var i = 0u; i < ${iterations}u; i = i + 1u) {\n`;
+  shader += `    ${gen.body}\n`;
+  // Feed result back into coord to create a data dependency chain
+  shader += `    coord = fract(coord + result.xy * 0.001);\n`;
+  shader += `  }\n`;
+  shader += `  return result;\n`;
+  shader += `}\n`;
+
+  return shader;
+}
+
+function fillTexture(device, texture, format, size) {
+  const [width, height, depthOrLayers] = size;
+  const layers = depthOrLayers || 1;
+
+  const bppMap = { 'rgba8unorm': 4, 'rgba16float': 8, 'rgba32float': 16, 'r32float': 4, 'rg32float': 8, 'depth32float': 4 };
+  const bpp = bppMap[format] || 4;
+  const bytesPerRow = Math.ceil(width * bpp / 256) * 256;
+  const bufSize = bytesPerRow * height;
+
+  for (let layer = 0; layer < layers; layer++) {
+    let data;
+
+    if (format === 'rgba8unorm') {
+      data = new Uint8Array(bufSize);
+      for (let y = 0; y < height; y++) {
+        for (let x = 0; x < width; x++) {
+          const i = y * bytesPerRow + x * 4;
+          data[i]     = ((x * 7 + y * 13 + layer * 3) & 0xFF) | 1;
+          data[i + 1] = ((x * 13 + y * 7 + layer * 5) & 0xFF) | 1;
+          data[i + 2] = ((x * 3 + y * 17 + layer * 7) & 0xFF) | 1;
+          data[i + 3] = 255;
+        }
+      }
+    } else if (format === 'rgba16float') {
+      data = new Uint16Array(bufSize / 2);
+      const stride = bytesPerRow / 2;
+      const f16Vals = [0x3400, 0x3600, 0x3800, 0x3A00]; // ~0.25..0.625
+      for (let y = 0; y < height; y++) {
+        for (let x = 0; x < width; x++) {
+          const i = y * stride + x * 4;
+          data[i]     = f16Vals[(x + layer) & 3];
+          data[i + 1] = f16Vals[(y + layer) & 3];
+          data[i + 2] = f16Vals[(x + y + layer) & 3];
+          data[i + 3] = 0x3C00; // 1.0h
+        }
+      }
+    } else {
+      // float32 formats: rgba32float, r32float, rg32float, depth32float
+      const compMap = { 'rgba32float': 4, 'r32float': 1, 'rg32float': 2, 'depth32float': 1 };
+      const components = compMap[format] || 4;
+      data = new Float32Array(bufSize / 4);
+      const stride = bytesPerRow / 4;
+      for (let y = 0; y < height; y++) {
+        for (let x = 0; x < width; x++) {
+          const base = y * stride + x * components;
+          for (let c = 0; c < components; c++) {
+            data[base + c] = ((x * 7 + y * 13 + layer * 3 + c * 17) % 200 + 50) / 255.0;
+          }
+        }
+      }
+    }
+
+    device.queue.writeTexture(
+      { texture, origin: { x: 0, y: 0, z: layer } },
+      data,
+      { bytesPerRow, rowsPerImage: height },
+      { width, height, depthOrArrayLayers: 1 }
+    );
+  }
+}
+
+async function benchmarkFragmentOp(opDef, typ, iterations, renderSize, numRuns) {
+  const gen = opDef.gen(typ);
+
+  let shaderCode;
+  try {
+    shaderCode = generateFragmentShader(opDef, typ, iterations);
+  } catch (e) {
+    return null;
+  }
+
+  let shaderModule;
+  try {
+    shaderModule = device.createShaderModule({ code: shaderCode });
+    const info = await shaderModule.getCompilationInfo();
+    if (info.messages.some(m => m.type === 'error')) return null;
+  } catch (e) {
+    return null;
+  }
+
+  // Offscreen render target
+  const renderTarget = device.createTexture({
+    size: [renderSize, renderSize],
+    format: 'rgba8unorm',
+    usage: GPUTextureUsage.RENDER_ATTACHMENT,
+  });
+
+  // Create textures from descriptors
+  const gpuTextures = [];
+  for (const texDesc of (gen.textures || [])) {
+    const tex = device.createTexture({
+      size: texDesc.size,
+      format: texDesc.format,
+      dimension: texDesc.dimension || '2d',
+      usage: (texDesc.usage != null) ? texDesc.usage
+        : (GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST),
+    });
+    fillTexture(device, tex, texDesc.format, texDesc.size);
+    gpuTextures.push({
+      resource: tex,
+      view: tex.createView({ dimension: texDesc.viewDimension || texDesc.dimension || '2d' }),
+      binding: texDesc.binding,
+    });
+  }
+
+  // Create samplers
+  const gpuSamplers = [];
+  for (const sampDesc of (gen.samplers || [])) {
+    gpuSamplers.push({
+      resource: device.createSampler(sampDesc.descriptor || {}),
+      binding: sampDesc.binding,
+    });
+  }
+
+  // Render pipeline
+  let pipeline;
+  try {
+    pipeline = device.createRenderPipeline({
+      layout: 'auto',
+      vertex: { module: shaderModule, entryPoint: 'vs_main' },
+      fragment: {
+        module: shaderModule,
+        entryPoint: 'fs_main',
+        targets: [{ format: 'rgba8unorm' }],
+      },
+      primitive: { topology: 'triangle-list' },
+    });
+  } catch (e) {
+    renderTarget.destroy();
+    gpuTextures.forEach(t => t.resource.destroy());
+    return null;
+  }
+
+  // Bind group
+  const entries = [];
+  for (const t of gpuTextures) entries.push({ binding: t.binding, resource: t.view });
+  for (const s of gpuSamplers) entries.push({ binding: s.binding, resource: s.resource });
+
+  const bindGroup = device.createBindGroup({
+    layout: pipeline.getBindGroupLayout(0),
+    entries,
+  });
+
+  const renderTargetView = renderTarget.createView();
+
+  // Warmup
+  {
+    const enc = device.createCommandEncoder();
+    const pass = enc.beginRenderPass({
+      colorAttachments: [{
+        view: renderTargetView, loadOp: 'clear', storeOp: 'store',
+        clearValue: { r: 0, g: 0, b: 0, a: 1 },
+      }],
+    });
+    pass.setPipeline(pipeline);
+    pass.setBindGroup(0, bindGroup);
+    pass.draw(3);
+    pass.end();
+    device.queue.submit([enc.finish()]);
+    await device.queue.onSubmittedWorkDone();
+  }
+
+  // Timed runs
+  let sum = 0, sumSq = 0;
+  for (let r = 0; r < numRuns; r++) {
+    const enc = device.createCommandEncoder();
+    const pass = enc.beginRenderPass({
+      colorAttachments: [{
+        view: renderTargetView, loadOp: 'clear', storeOp: 'store',
+        clearValue: { r: 0, g: 0, b: 0, a: 1 },
+      }],
+    });
+    pass.setPipeline(pipeline);
+    pass.setBindGroup(0, bindGroup);
+    pass.draw(3);
+    pass.end();
+
+    const t0 = performance.now();
+    device.queue.submit([enc.finish()]);
+    await device.queue.onSubmittedWorkDone();
+    const t1 = performance.now();
+
+    const elapsed = t1 - t0;
+    sum += elapsed;
+    sumSq += elapsed * elapsed;
+  }
+
+  // Cleanup
+  renderTarget.destroy();
+  gpuTextures.forEach(t => t.resource.destroy());
+
+  const avgTime = sum / numRuns;
+  const variance = (sumSq / numRuns) - (avgTime * avgTime);
+  const stddev = Math.sqrt(Math.max(0, variance));
+  const totalOps = renderSize * renderSize * iterations;
+  const opsPerSec = totalOps / (avgTime / 1000);
+
+  const displayType = gen.labelType || typ;
+
+  return {
+    op: opDef.name,
+    type: displayType,
+    rawType: typ,
+    category: opDef.category,
+    pipeline: 'fragment',
+    time: avgTime,
+    stddev,
+    opsPerSec,
+    totalOps,
+  };
+}
+
 function generateShader(opDef, typ, iterations) {
   const gen = opDef.gen(typ);
   const storageType = gen.storageType;
@@ -278,6 +555,7 @@ async function benchmarkOp(opDef, typ, iterations, workgroupCount, numRuns) {
     type: displayType,
     rawType: typ,
     category: opDef.category,
+    pipeline: 'compute',
     time: avgTime,
     stddev,
     opsPerSec,
@@ -314,6 +592,7 @@ async function runBenchmark() {
   const iterations = parseInt(document.getElementById('iterations').value);
   const numRuns = parseInt(document.getElementById('runs').value);
   const workgroupCount = parseInt(document.getElementById('workgroups').value);
+  const renderSize = parseInt(document.getElementById('render-size').value);
   const ops = expandOps();
   const total = ops.length;
 
@@ -324,7 +603,10 @@ async function runBenchmark() {
   let completed = 0;
   for (const { opDef, typ } of ops) {
     try {
-      const result = await benchmarkOp(opDef, typ, iterations, workgroupCount, numRuns);
+      const gen = opDef.gen(typ);
+      const result = gen.pipeline === 'fragment'
+        ? await benchmarkFragmentOp(opDef, typ, iterations, renderSize, numRuns)
+        : await benchmarkOp(opDef, typ, iterations, workgroupCount, numRuns);
       if (result) results.push(result);
     } catch (e) {
       // Skip failed benchmarks silently
@@ -425,6 +707,7 @@ function renderTable() {
       <td class="op-name">${escHtml(r.op)}</td>
       <td class="op-type">${escHtml(r.type)}</td>
       <td><span class="category cat-${r.category}">${r.category}</span></td>
+      <td><span class="pipeline pipeline-${r.pipeline || 'compute'}">${r.pipeline || 'compute'}</span></td>
       <td class="speed-val">${r.time.toFixed(3)}</td>
       <td class="speed-val sem-val">${r.stddev.toFixed(3)} (${(r.time > 0 ? r.stddev / r.time * 100 : 0).toFixed(1)}%)</td>
       <td class="bar-cell">
